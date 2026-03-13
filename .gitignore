@@ -1,0 +1,40 @@
+# Build artifacts
+/target/
+**/target/
+
+# Cargo lock is kept for binaries; uncomment for lib-only workspaces
+# Cargo.lock
+
+# Debug and release
+*.pdb
+*.so
+*.dylib
+*.dll
+
+# IDE and editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local env and secrets
+.env
+.env.local
+*.local
+
+# Rust
+Cargo.lock.bak
+*.rs.bk
+
+# Logs and temp
+*.log
+/tmp/
+/temp/
