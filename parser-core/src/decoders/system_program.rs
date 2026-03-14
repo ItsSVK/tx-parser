@@ -8,12 +8,14 @@ use crate::models::ParsedInstruction;
 const SYSTEM_PROGRAM_ID: &str = "11111111111111111111111111111111";
 
 // System program instruction indices (first 4 bytes little-endian).
-const TRANSFER: u32 = 2;
-const ASSIGN: u32 = 1;
 const CREATE_ACCOUNT: u32 = 0;
+const ASSIGN: u32 = 1;
+const TRANSFER: u32 = 2;
 const CREATE_ACCOUNT_WITH_SEED: u32 = 3;
 const ADVANCE_NONCE_ACCOUNT: u32 = 4;
 const WITHDRAW_NONCE_ACCOUNT: u32 = 5;
+const INITIALIZE_NONCE_ACCOUNT: u32 = 6;
+const AUTHORIZE_NONCE_ACCOUNT: u32 = 7;
 const ALLOCATE: u32 = 8;
 const ALLOCATE_WITH_SEED: u32 = 9;
 const ASSIGN_WITH_SEED: u32 = 10;
@@ -26,12 +28,14 @@ fn instruction_type(data: &[u8]) -> &'static str {
     }
     let disc = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
     match disc {
-        TRANSFER => "Transfer",
-        ASSIGN => "Assign",
         CREATE_ACCOUNT => "CreateAccount",
+        ASSIGN => "Assign",
+        TRANSFER => "Transfer",
         CREATE_ACCOUNT_WITH_SEED => "CreateAccountWithSeed",
         ADVANCE_NONCE_ACCOUNT => "AdvanceNonceAccount",
         WITHDRAW_NONCE_ACCOUNT => "WithdrawNonceAccount",
+        INITIALIZE_NONCE_ACCOUNT => "InitializeNonceAccount",
+        AUTHORIZE_NONCE_ACCOUNT => "AuthorizeNonceAccount",
         ALLOCATE => "Allocate",
         ALLOCATE_WITH_SEED => "AllocateWithSeed",
         ASSIGN_WITH_SEED => "AssignWithSeed",

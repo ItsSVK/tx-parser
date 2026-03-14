@@ -28,6 +28,10 @@ const SYNC_NATIVE: u8 = 17;
 const INITIALIZE_ACCOUNT3: u8 = 18;
 const INITIALIZE_MULTISIG2: u8 = 19;
 const INITIALIZE_MINT2: u8 = 20;
+const GET_ACCOUNT_DATA_SIZE: u8 = 21;
+const INITIALIZE_IMMUTABLE_OWNER: u8 = 22;
+const AMOUNT_TO_UI_AMOUNT: u8 = 23;
+const UI_AMOUNT_TO_AMOUNT: u8 = 24;
 
 fn instruction_type(data: &[u8]) -> &'static str {
     if data.is_empty() {
@@ -55,6 +59,10 @@ fn instruction_type(data: &[u8]) -> &'static str {
         INITIALIZE_ACCOUNT3 => "InitializeAccount3",
         INITIALIZE_MULTISIG2 => "InitializeMultisig2",
         INITIALIZE_MINT2 => "InitializeMint2",
+        GET_ACCOUNT_DATA_SIZE => "GetAccountDataSize",
+        INITIALIZE_IMMUTABLE_OWNER => "InitializeImmutableOwner",
+        AMOUNT_TO_UI_AMOUNT => "AmountToUiAmount",
+        UI_AMOUNT_TO_AMOUNT => "UiAmountToAmount",
         _ => "Unknown",
     }
 }

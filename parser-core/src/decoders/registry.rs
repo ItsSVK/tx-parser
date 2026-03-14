@@ -51,6 +51,10 @@ impl DecoderRegistry {
             "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
             Box::new(super::AtaProgramDecoder),
         );
+        self.register(
+            "ComputeBudget111111111111111111111111111111",
+            Box::new(super::ComputeProgramDecoder),
+        );
     }
 
     pub fn decode(
