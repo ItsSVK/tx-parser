@@ -1,13 +1,15 @@
 //! Fetch transaction from Solana RPC via getTransaction (Base64 encoding).
 //! Decodes to VersionedTransaction and builds a wrapper with slot, block_time, and meta.
 
+use serde::Deserialize;
+use serde_json::json;
+use serde_json::Value;
 use solana_client::nonblocking::rpc_client::RpcClient;
+use solana_client::rpc_request::RpcRequest;
 use solana_sdk::commitment_config::CommitmentConfig;
 use solana_sdk::signature::Signature;
 use solana_sdk::transaction::VersionedTransaction;
-use solana_transaction_status::EncodedConfirmedTransactionWithStatusMeta;
 use solana_transaction_status::EncodedTransaction;
-use solana_transaction_status::EncodedTransactionWithStatusMeta;
 use solana_transaction_status::TransactionStatusMeta;
 use solana_transaction_status::UiInnerInstructions;
 use solana_transaction_status::UiInstruction;
@@ -23,6 +25,7 @@ pub struct FetchedTransaction {
     pub slot: u64,
     pub block_time: Option<i64>,
     pub meta: TransactionStatusMeta,
+    pub cost_units: Option<u64>,
 }
 
 impl FetchedTransaction {
@@ -41,10 +44,33 @@ impl FetchedTransaction {
     pub fn block_time(&self) -> Option<i64> {
         self.block_time
     }
+
+    pub fn cost_units(&self) -> Option<u64> {
+        self.cost_units
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawEncodedConfirmedTransactionWithStatusMeta {
+    slot: u64,
+    transaction: EncodedTransaction,
+    meta: Option<Value>,
+    block_time: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawTransactionMetaExtras {
+    #[serde(default)]
+    cost_units: Option<u64>,
 }
 
 /// Fetch transaction by signature and decode to FetchedTransaction.
-pub async fn fetch_transaction(signature: &str, rpc_url: &str) -> Result<FetchedTransaction, ParserError> {
+pub async fn fetch_transaction(
+    signature: &str,
+    rpc_url: &str,
+) -> Result<FetchedTransaction, ParserError> {
     let client = RpcClient::new_with_commitment(rpc_url.to_string(), CommitmentConfig::finalized());
 
     let config = solana_client::rpc_config::RpcTransactionConfig {
@@ -57,8 +83,8 @@ pub async fn fetch_transaction(signature: &str, rpc_url: &str) -> Result<Fetched
         .parse::<Signature>()
         .map_err(|e| ParserError::InvalidSignature(e.to_string()))?;
 
-    let encoded = client
-        .get_transaction_with_config(&sig, config)
+    let raw_value: Value = client
+        .send(RpcRequest::GetTransaction, json!([sig.to_string(), config]))
         .await
         .map_err(|e| {
             let msg = e.to_string();
@@ -69,19 +95,31 @@ pub async fn fetch_transaction(signature: &str, rpc_url: &str) -> Result<Fetched
             }
         })?;
 
-    let EncodedConfirmedTransactionWithStatusMeta {
-        slot,
-        transaction: EncodedTransactionWithStatusMeta { transaction, meta, version: _ },
-        block_time,
-    } = encoded;
+    if raw_value.is_null() {
+        return Err(ParserError::TransactionNotFound);
+    }
 
-    let meta = meta.ok_or_else(|| {
-        ParserError::DecodingError("transaction meta is missing".into())
+    let RawEncodedConfirmedTransactionWithStatusMeta {
+        slot,
+        transaction,
+        meta,
+        block_time,
+    } = serde_json::from_value(raw_value).map_err(|e| {
+        ParserError::DecodingError(format!("transaction response deserialize: {}", e))
     })?;
 
+    let meta_value =
+        meta.ok_or_else(|| ParserError::DecodingError("transaction meta is missing".into()))?;
+    let meta_extras: RawTransactionMetaExtras = serde_json::from_value(meta_value.clone())
+        .map_err(|e| {
+            ParserError::DecodingError(format!("transaction meta extras deserialize: {}", e))
+        })?;
+    let ui_meta: UiTransactionStatusMeta = serde_json::from_value(meta_value)
+        .map_err(|e| ParserError::DecodingError(format!("transaction meta deserialize: {}", e)))?;
+
     let transaction = decode_transaction(&transaction)?;
-    let account_keys = build_account_keys(&transaction.message, &meta);
-    let meta = ui_meta_to_transaction_status_meta(meta, &account_keys)?;
+    let account_keys = build_account_keys(&transaction.message, &ui_meta);
+    let meta = ui_meta_to_transaction_status_meta(ui_meta, &account_keys)?;
 
     Ok(FetchedTransaction {
         signature: signature.to_string(),
@@ -89,6 +127,7 @@ pub async fn fetch_transaction(signature: &str, rpc_url: &str) -> Result<Fetched
         slot,
         block_time,
         meta,
+        cost_units: meta_extras.cost_units,
     })
 }
 
@@ -121,14 +160,15 @@ fn build_account_keys(
 fn decode_transaction(encoded: &EncodedTransaction) -> Result<VersionedTransaction, ParserError> {
     let (base64_str, _encoding) = match encoded {
         EncodedTransaction::Binary(s, _enc) => (s.as_str(), ()),
-        _ => return Err(ParserError::DecodingError("expected Base64 transaction encoding".into())),
+        _ => {
+            return Err(ParserError::DecodingError(
+                "expected Base64 transaction encoding".into(),
+            ))
+        }
     };
 
-    let bytes = base64::Engine::decode(
-        &base64::engine::general_purpose::STANDARD,
-        base64_str,
-    )
-    .map_err(|e| ParserError::DecodingError(format!("base64 decode: {}", e)))?;
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, base64_str)
+        .map_err(|e| ParserError::DecodingError(format!("base64 decode: {}", e)))?;
 
     let transaction: VersionedTransaction = bincode::deserialize(&bytes)
         .map_err(|e| ParserError::DecodingError(format!("transaction deserialize: {}", e)))?;
@@ -264,14 +304,16 @@ fn ui_instruction_to_compiled(
                 data,
             })
         }
-        UiInstruction::Parsed(solana_transaction_status::UiParsedInstruction::PartiallyDecoded(
-            UiPartiallyDecodedInstruction {
-                program_id,
-                accounts: account_strs,
-                data,
-                ..
-            },
-        )) => {
+        UiInstruction::Parsed(
+            solana_transaction_status::UiParsedInstruction::PartiallyDecoded(
+                UiPartiallyDecodedInstruction {
+                    program_id,
+                    accounts: account_strs,
+                    data,
+                    ..
+                },
+            ),
+        ) => {
             let program_id = program_id.parse().ok()?;
             let program_id_index = account_keys.iter().position(|k| *k == program_id)? as u8;
             let accounts: Vec<u8> = account_strs

@@ -1,9 +1,9 @@
 //! Instruction parsing: resolve program and accounts, run decoder registry, preserve inner tree.
 
 use crate::decoders::DecoderRegistry;
+use crate::error::ParserError;
 use crate::models::ParsedInstruction;
 use crate::parser::instruction_tree::InstructionTreeNode;
-use crate::error::ParserError;
 
 pub fn parse_instructions(
     nodes: &[InstructionTreeNode],
@@ -49,8 +49,5 @@ fn parse_node(
         });
 
     let inner = parse_instructions(&node.inner, accounts, registry)?;
-    Ok(ParsedInstruction {
-        inner,
-        ..parsed
-    })
+    Ok(ParsedInstruction { inner, ..parsed })
 }

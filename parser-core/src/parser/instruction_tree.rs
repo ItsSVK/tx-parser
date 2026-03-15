@@ -20,18 +20,16 @@ pub fn build_instruction_tree(
     let meta = fetched.meta();
     let top_level = message.instructions();
     let inner_groups = meta.inner_instructions.as_deref().unwrap_or(&[]);
-    let inner_by_index: std::collections::HashMap<u8, Vec<&solana_transaction_status::InnerInstruction>> = inner_groups
+    let inner_by_index: std::collections::HashMap<
+        u8,
+        Vec<&solana_transaction_status::InnerInstruction>,
+    > = inner_groups
         .iter()
-        .flat_map(|g| {
-            g.instructions.iter().map(move |ii| (g.index, ii))
-        })
-        .fold(
-            std::collections::HashMap::new(),
-            |mut m, (idx, ii)| {
-                m.entry(idx).or_default().push(ii);
-                m
-            },
-        );
+        .flat_map(|g| g.instructions.iter().map(move |ii| (g.index, ii)))
+        .fold(std::collections::HashMap::new(), |mut m, (idx, ii)| {
+            m.entry(idx).or_default().push(ii);
+            m
+        });
 
     let mut out = Vec::with_capacity(top_level.len());
     for (i, ix) in top_level.iter().enumerate() {

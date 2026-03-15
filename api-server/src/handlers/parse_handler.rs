@@ -1,10 +1,6 @@
 //! Handler for POST /parse-tx: validate signature, call parser, map errors to HTTP.
 
-use axum::{
-    extract::Json,
-    http::StatusCode,
-    response::IntoResponse,
-};
+use axum::{extract::Json, http::StatusCode, response::IntoResponse};
 use parser_core::{parse_transaction, ParserError};
 use serde::Serialize;
 
@@ -47,6 +43,7 @@ pub async fn parse_handler(Json(body): Json<ParseRequest>) -> impl IntoResponse 
                 slot: parsed.slot,
                 block_time: parsed.block_time,
                 success: parsed.success,
+                transaction_metadata: parsed.transaction_metadata,
                 instructions: parsed.instructions,
                 balance_changes: parsed.balance_changes,
             }),
@@ -54,14 +51,14 @@ pub async fn parse_handler(Json(body): Json<ParseRequest>) -> impl IntoResponse 
             .into_response(),
         Err(e) => {
             let (status, error) = match &e {
-                ParserError::InvalidSignature(_) => {
-                    (StatusCode::BAD_REQUEST, "invalid_signature")
-                }
+                ParserError::InvalidSignature(_) => (StatusCode::BAD_REQUEST, "invalid_signature"),
                 ParserError::TransactionNotFound => {
                     (StatusCode::NOT_FOUND, "transaction_not_found")
                 }
                 ParserError::RpcError(_) => (StatusCode::BAD_GATEWAY, "rpc_error"),
-                ParserError::DecodingError(_) => (StatusCode::UNPROCESSABLE_ENTITY, "decoding_error"),
+                ParserError::DecodingError(_) => {
+                    (StatusCode::UNPROCESSABLE_ENTITY, "decoding_error")
+                }
             };
             (
                 status,
