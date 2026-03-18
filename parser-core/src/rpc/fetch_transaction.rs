@@ -20,7 +20,6 @@ use crate::error::ParserError;
 
 /// Decoded transaction with slot, block_time, and status meta for parsing.
 pub struct FetchedTransaction {
-    pub signature: String,
     pub transaction: VersionedTransaction,
     pub slot: u64,
     pub block_time: Option<i64>,
@@ -122,7 +121,6 @@ pub async fn fetch_transaction(
     let meta = ui_meta_to_transaction_status_meta(ui_meta, &account_keys)?;
 
     Ok(FetchedTransaction {
-        signature: signature.to_string(),
         transaction,
         slot,
         block_time,

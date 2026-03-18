@@ -2,24 +2,28 @@
 //! meta.inner_instructions[i].index is the outer instruction index; attach inner instructions there.
 
 use solana_sdk::instruction::CompiledInstruction;
+use solana_sdk::transaction::VersionedTransaction;
+use solana_transaction_status::TransactionStatusMeta;
 
 use crate::error::ParserError;
-use crate::rpc::fetch_transaction::FetchedTransaction;
 
-/// Node in the instruction tree: one instruction and its inner (CPI) children.
+/// Node in the instruction tree: one compiled instruction and its inner (CPI) children.
 pub struct InstructionTreeNode {
     pub instruction: CompiledInstruction,
     pub inner: Vec<InstructionTreeNode>,
 }
 
 /// Build the instruction tree from top-level message instructions and meta.inner_instructions.
+///
+/// Each top-level instruction may have a list of inner instructions (CPIs) recorded in meta.
+/// This function groups them by outer instruction index to reconstruct the call tree.
 pub fn build_instruction_tree(
-    fetched: &FetchedTransaction,
+    tx: &VersionedTransaction,
+    meta: &TransactionStatusMeta,
 ) -> Result<Vec<InstructionTreeNode>, ParserError> {
-    let message = &fetched.transaction().message;
-    let meta = fetched.meta();
-    let top_level = message.instructions();
+    let top_level = tx.message.instructions();
     let inner_groups = meta.inner_instructions.as_deref().unwrap_or(&[]);
+
     let inner_by_index: std::collections::HashMap<
         u8,
         Vec<&solana_transaction_status::InnerInstruction>,

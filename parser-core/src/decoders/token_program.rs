@@ -1,4 +1,5 @@
 //! SPL Token Program instruction decoder (discriminator-based).
+//! Instruction discriminator: first byte only.
 
 use solana_sdk::instruction::CompiledInstruction;
 
@@ -6,7 +7,6 @@ use crate::models::ParsedInstruction;
 
 const TOKEN_PROGRAM_ID: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
-// SPL Token instruction discriminators (first byte).
 const INITIALIZE_MINT: u8 = 0;
 const INITIALIZE_ACCOUNT: u8 = 1;
 const INITIALIZE_MULTISIG: u8 = 2;
@@ -69,8 +69,12 @@ fn instruction_type(data: &[u8]) -> &'static str {
 
 pub struct TokenProgramDecoder;
 
-impl super::ProgramDecoder for TokenProgramDecoder {
-    fn decode(
+impl super::Decoder for TokenProgramDecoder {
+    fn program_id(&self) -> &str {
+        TOKEN_PROGRAM_ID
+    }
+
+    fn decode_instruction(
         &self,
         instruction: &CompiledInstruction,
         accounts: &[String],
@@ -82,6 +86,7 @@ impl super::ProgramDecoder for TokenProgramDecoder {
             .collect();
         Some(ParsedInstruction {
             program: TOKEN_PROGRAM_ID.to_string(),
+            program_name: Some("spl-token".to_string()),
             accounts: account_refs,
             instruction_type: instruction_type(&instruction.data).to_string(),
             data: None,

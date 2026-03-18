@@ -8,11 +8,14 @@ use serde::{Deserialize, Serialize};
 pub struct ParsedInstruction {
     /// Program id (base58) that executed this instruction.
     pub program: String,
+    /// Human-readable name for the program (e.g. "spl-token", "system").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program_name: Option<String>,
     /// Resolved account addresses (base58) in order passed to the program.
     pub accounts: Vec<String>,
     /// Human-readable instruction variant (e.g. "Transfer", "CreateAccount").
     pub instruction_type: String,
-    /// Raw instruction data for unknown decoders (e.g. base64).
+    /// Raw instruction data for unknown decoders (base64 encoded).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
     /// Inner instructions (CPIs) invoked by this instruction.

@@ -1,5 +1,5 @@
 //! System Program (11111111111111111111111111111111) instruction decoder.
-//! Instruction discriminator: first 4 bytes for legacy system instructions.
+//! Instruction discriminator: first 4 bytes little-endian u32.
 
 use solana_sdk::instruction::CompiledInstruction;
 
@@ -7,7 +7,6 @@ use crate::models::ParsedInstruction;
 
 const SYSTEM_PROGRAM_ID: &str = "11111111111111111111111111111111";
 
-// System program instruction indices (first 4 bytes little-endian).
 const CREATE_ACCOUNT: u32 = 0;
 const ASSIGN: u32 = 1;
 const TRANSFER: u32 = 2;
@@ -47,8 +46,12 @@ fn instruction_type(data: &[u8]) -> &'static str {
 
 pub struct SystemProgramDecoder;
 
-impl super::ProgramDecoder for SystemProgramDecoder {
-    fn decode(
+impl super::Decoder for SystemProgramDecoder {
+    fn program_id(&self) -> &str {
+        SYSTEM_PROGRAM_ID
+    }
+
+    fn decode_instruction(
         &self,
         instruction: &CompiledInstruction,
         accounts: &[String],
@@ -60,6 +63,7 @@ impl super::ProgramDecoder for SystemProgramDecoder {
             .collect();
         Some(ParsedInstruction {
             program: SYSTEM_PROGRAM_ID.to_string(),
+            program_name: Some("system".to_string()),
             accounts: account_refs,
             instruction_type: instruction_type(&instruction.data).to_string(),
             data: None,

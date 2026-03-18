@@ -1,7 +1,19 @@
 //! Reusable Solana transaction parser library.
 //!
-//! Exposes `parse_transaction` and `parse_transaction_with_rpc` for use by
-//! API server, indexer, CLI, or analytics pipelines.
+//! # Core API
+//!
+//! `parse_core` is the pure parsing engine. It takes a decoded `VersionedTransaction`
+//! and `TransactionStatusMeta` (available from Geyser/Yellowstone or RPC) and returns
+//! a fully structured `ParsedTransaction`. No RPC, no JSON parsing, no async.
+//!
+//! ```ignore
+//! let parsed = parse_core(&tx, &meta)?;
+//! ```
+//!
+//! # RPC Adapters
+//!
+//! `parse_transaction` and `parse_transaction_with_rpc` are thin adapters that fetch
+//! the transaction via Solana RPC and delegate all parsing to `parse_core`.
 
 mod error;
 mod models;
@@ -9,7 +21,7 @@ mod rpc;
 
 pub use error::ParserError;
 pub use models::{
-    BalanceChange, ParsedInstruction, ParsedTransaction, TransactionMetadata,
+    BalanceChange, ParsedEvent, ParsedInstruction, ParsedTransaction, TransactionMetadata,
     TransactionVersionValue,
 };
 
@@ -19,23 +31,70 @@ pub mod parser;
 use std::sync::LazyLock;
 
 use decoders::DecoderRegistry;
-use rpc::fetch_transaction::FetchedTransaction;
-use solana_sdk::transaction::TransactionVersion;
+use solana_sdk::transaction::{TransactionVersion, VersionedTransaction};
+use solana_transaction_status::TransactionStatusMeta;
 
 /// Default RPC URL when not overridden by env.
 const DEFAULT_RPC_URL: &str = "https://api.mainnet-beta.solana.com";
-// const DEFAULT_RPC_URL: &str = "https://api.devnet.solana.com";
 
 static DEFAULT_REGISTRY: LazyLock<DecoderRegistry> = LazyLock::new(DecoderRegistry::default);
+
 const COMPUTE_BUDGET_PROGRAM_ID: &str = "ComputeBudget111111111111111111111111111111";
 
-/// Parse a transaction by signature using the default RPC URL (env `RPC_URL` or mainnet).
+// ── Core parsing API ─────────────────────────────────────────────────────────
+
+/// Pure core parser: produce a `ParsedTransaction` from native Solana types.
+///
+/// This function contains **all** parsing logic and has **no** dependency on RPC,
+/// JSON, or any transport layer. It is safe to call from Geyser/Yellowstone stream
+/// handlers, indexer pipelines, or unit tests.
+///
+/// The returned `ParsedTransaction` will have:
+/// - `signature`: empty string — set by the caller (RPC adapter or Geyser handler)
+/// - `slot`: 0 — set by the caller
+/// - `block_time`: None — set by the caller
+/// - `transaction_metadata.transaction_cost_units`: None (RPC-only field)
+///
+/// All other fields are derived entirely from `tx` and `meta`.
+pub fn parse_core(
+    tx: &VersionedTransaction,
+    meta: &TransactionStatusMeta,
+) -> Result<ParsedTransaction, ParserError> {
+    let accounts = parser::resolve_accounts(tx, meta)?;
+    let balance_changes = parser::compute_balance_changes(meta, &accounts)?;
+    let instruction_tree = parser::build_instruction_tree(tx, meta)?;
+    let (instructions, events) =
+        parser::parse_instructions(&instruction_tree, &accounts, &DEFAULT_REGISTRY)?;
+    let transaction_metadata = build_transaction_metadata_core(tx, meta, &accounts);
+    let success = meta.status.is_ok();
+
+    Ok(ParsedTransaction {
+        signature: String::new(),
+        slot: 0,
+        block_time: None,
+        success,
+        transaction_metadata,
+        instructions,
+        balance_changes,
+        events,
+    })
+}
+
+// ── RPC adapters ─────────────────────────────────────────────────────────────
+
+/// Fetch and parse a transaction by signature using the default RPC URL.
+///
+/// The RPC URL is read from the `RPC_URL` environment variable; falls back to
+/// mainnet-beta if the variable is not set.
 pub async fn parse_transaction(signature: &str) -> Result<ParsedTransaction, ParserError> {
     let rpc_url = std::env::var("RPC_URL").unwrap_or_else(|_| DEFAULT_RPC_URL.to_string());
     parse_transaction_with_rpc(signature, &rpc_url).await
 }
 
-/// Parse a transaction by signature using the given RPC URL (for indexer/CLI reuse).
+/// Fetch and parse a transaction by signature using an explicit RPC URL.
+///
+/// This function is a thin adapter: it fetches the raw transaction data via RPC
+/// and delegates all parsing to `parse_core`. No parsing logic lives here.
 pub async fn parse_transaction_with_rpc(
     signature: &str,
     rpc_url: &str,
@@ -51,44 +110,42 @@ pub async fn parse_transaction_with_rpc(
     }
 
     let fetched = rpc::fetch_transaction(sig, rpc_url).await?;
-    let accounts = parser::resolve_accounts(&fetched)?;
-    let balance_changes = parser::compute_balance_changes(&fetched, &accounts)?;
-    let instruction_tree = parser::build_instruction_tree(&fetched)?;
-    let instructions = parser::parse_instructions(&instruction_tree, &accounts, &DEFAULT_REGISTRY)?;
-    let transaction_metadata = build_transaction_metadata(&fetched, &accounts);
 
-    let success = fetched.meta().status.is_ok();
+    let mut parsed = parse_core(fetched.transaction(), fetched.meta())?;
 
-    Ok(ParsedTransaction {
-        signature: sig.to_string(),
-        slot: fetched.slot(),
-        block_time: fetched.block_time(),
-        success,
-        transaction_metadata,
-        instructions,
-        balance_changes,
-    })
+    // Enrich with RPC-specific context that parse_core cannot derive.
+    parsed.signature = sig.to_string();
+    parsed.slot = fetched.slot();
+    parsed.block_time = fetched.block_time();
+    parsed.transaction_metadata.transaction_cost_units = fetched.cost_units();
+
+    Ok(parsed)
 }
 
-fn build_transaction_metadata(
-    fetched: &FetchedTransaction,
+// ── Private helpers ───────────────────────────────────────────────────────────
+
+fn build_transaction_metadata_core(
+    tx: &VersionedTransaction,
+    meta: &TransactionStatusMeta,
     accounts: &[String],
 ) -> TransactionMetadata {
     TransactionMetadata {
+        // These two fields are RPC/confirmation-context values.
+        // parse_core uses sensible defaults; adapters may override if needed.
         confirmation_status: "finalized".to_string(),
         confirmations: "max".to_string(),
-        recent_blockhash: fetched.transaction().message.recent_blockhash().to_string(),
-        fee_lamports: fetched.meta().fee,
-        fee_sol: lamports_to_sol_string(fetched.meta().fee),
-        compute_units_consumed: fetched.meta().compute_units_consumed,
-        transaction_cost_units: fetched.cost_units(),
-        reserved_compute_units: reserved_compute_units(fetched, accounts),
-        transaction_version: transaction_version_value(fetched),
+        recent_blockhash: tx.message.recent_blockhash().to_string(),
+        fee_lamports: meta.fee,
+        fee_sol: lamports_to_sol_string(meta.fee),
+        compute_units_consumed: meta.compute_units_consumed,
+        transaction_cost_units: None,
+        reserved_compute_units: reserved_compute_units_from_tx(tx, accounts),
+        transaction_version: transaction_version_value(tx),
     }
 }
 
-fn transaction_version_value(fetched: &FetchedTransaction) -> TransactionVersionValue {
-    match fetched.transaction().version() {
+fn transaction_version_value(tx: &VersionedTransaction) -> TransactionVersionValue {
+    match tx.version() {
         TransactionVersion::Legacy(_) => TransactionVersionValue::Legacy("legacy".to_string()),
         TransactionVersion::Number(version) => TransactionVersionValue::Number(version),
     }
@@ -109,17 +166,16 @@ fn lamports_to_sol_string(lamports: u64) -> String {
     value
 }
 
-fn reserved_compute_units(fetched: &FetchedTransaction, accounts: &[String]) -> Option<u32> {
+fn reserved_compute_units_from_tx(tx: &VersionedTransaction, accounts: &[String]) -> Option<u32> {
     let mut limit = None;
 
-    for instruction in fetched.transaction().message.instructions() {
+    for instruction in tx.message.instructions() {
         let Some(program) = accounts.get(instruction.program_id_index as usize) else {
             continue;
         };
         if program != COMPUTE_BUDGET_PROGRAM_ID {
             continue;
         }
-
         if let Some(units) = decode_compute_unit_limit(&instruction.data) {
             limit = Some(units);
         }
