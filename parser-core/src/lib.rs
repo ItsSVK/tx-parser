@@ -64,7 +64,7 @@ pub fn parse_core(
     let balance_changes = parser::compute_balance_changes(meta, &accounts)?;
     let instruction_tree = parser::build_instruction_tree(tx, meta)?;
     let (instructions, events) =
-        parser::parse_instructions(&instruction_tree, &accounts, &DEFAULT_REGISTRY)?;
+        parser::parse_instructions(&instruction_tree, &accounts, &DEFAULT_REGISTRY, &balance_changes)?;
     let transaction_metadata = build_transaction_metadata_core(tx, meta, &accounts);
     let success = meta.status.is_ok();
 

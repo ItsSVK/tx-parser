@@ -17,4 +17,14 @@ pub struct ParsedEvent {
     pub accounts: Vec<String>,
     /// Event-specific payload as structured JSON.
     pub data: serde_json::Value,
+    /// Broad asset class: "SOL" for native lamport transfers, "TOKEN" for SPL tokens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asset_type: Option<String>,
+    /// Mint address for token events. None when the mint is not known at decode time
+    /// (e.g. plain Transfer without a Checked variant).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mint: Option<String>,
+    /// Token decimal precision. Always 9 for SOL; populated for Checked token variants.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decimals: Option<u8>,
 }
