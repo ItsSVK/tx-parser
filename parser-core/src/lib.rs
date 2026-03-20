@@ -17,7 +17,7 @@
 
 mod error;
 mod models;
-mod rpc;
+pub mod rpc;
 
 pub use error::ParserError;
 pub use models::{

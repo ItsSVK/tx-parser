@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use parser_core::{BalanceChange, ParsedInstruction, TransactionMetadata};
+use parser_core::{BalanceChange, ParsedEvent, ParsedInstruction, TransactionMetadata};
 
 #[derive(Debug, Deserialize)]
 pub struct ParseRequest {
@@ -19,4 +19,5 @@ pub struct ParseResponse {
     pub transaction_metadata: TransactionMetadata,
     pub instructions: Vec<ParsedInstruction>,
     pub balance_changes: Vec<BalanceChange>,
+    pub events: Vec<ParsedEvent>
 }

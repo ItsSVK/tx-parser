@@ -46,6 +46,7 @@ pub async fn parse_handler(Json(body): Json<ParseRequest>) -> impl IntoResponse 
                 transaction_metadata: parsed.transaction_metadata,
                 instructions: parsed.instructions,
                 balance_changes: parsed.balance_changes,
+                events: parsed.events,
             }),
         )
             .into_response(),
