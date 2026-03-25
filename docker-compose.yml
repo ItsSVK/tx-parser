@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  api-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Map container port 3000 to host port 3000
+    ports:
+      - "3000:3000"
+    environment:
+      # You can replace this with your own RPC URL
+      - RPC_URL=https://api.mainnet-beta.solana.com
+      - RUST_LOG=info
+    # Keep the service running unless explicitly stopped
+    restart: unless-stopped
